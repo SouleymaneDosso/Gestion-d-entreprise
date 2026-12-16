@@ -1,0 +1,337 @@
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =====================================
+// UTILISATEURS ET AUTHENTIFICATION
+// =====================================
+
+model Utilisateur {
+  id                 Int                 @id @default(autoincrement())
+  nomUtilisateur     String              @unique
+  motDePasse         String
+  role               Role
+  actif              Boolean             @default(true)
+
+  responsableAtelier ResponsableAtelier?
+  responsableEquipe  ResponsableEquipe?
+  operateur          Operateur?
+  client             Client?
+}
+
+enum Role {
+  ADMIN
+  RESPONSABLE_ATELIER
+  RESPONSABLE_EQUIPE
+  OPERATEUR
+  CLIENT
+}
+
+// =====================================
+// RESPONSABLES
+// =====================================
+
+model ResponsableAtelier {
+  id            Int    @id @default(autoincrement())
+  nom           String
+  prenom        String
+  utilisateurId Int    @unique
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id])
+  atelier     Atelier?
+}
+
+model ResponsableEquipe {
+  id            Int    @id @default(autoincrement())
+  nom           String
+  prenom        String
+  utilisateurId Int    @unique
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id])
+  equipe      Equipe?
+}
+
+// =====================================
+// ATELIERS ET LIGNES DE PRODUCTION
+// =====================================
+
+model Atelier {
+  numero               Int    @id
+  libelle              String
+  responsableAtelierId Int    @unique
+
+  responsable ResponsableAtelier @relation(fields: [responsableAtelierId], references: [id])
+  lignes      LigneProduction[]
+  equipes     Equipe[]
+}
+
+model LigneProduction {
+  numero           Int @id
+  nombreOperateurs Int
+  atelierNumero    Int
+
+  atelier  Atelier         @relation(fields: [atelierNumero], references: [numero])
+  machines Machine[]
+  lots     LotProduction[]
+}
+
+// =====================================
+// EQUIPES ET OPERATEURS
+// =====================================
+
+model Equipe {
+  numero              Int    @id
+  libelle             String
+  atelierNumero       Int
+  responsableEquipeId Int    @unique
+
+  atelier     Atelier           @relation(fields: [atelierNumero], references: [numero])
+  responsable ResponsableEquipe @relation(fields: [responsableEquipeId], references: [id])
+  operateurs  Operateur[]
+}
+
+model Operateur {
+  matricule     String   @id
+  nom           String
+  prenom        String
+  dateEmbauche  DateTime @db.Date
+  equipeNumero  Int
+  utilisateurId Int     @unique
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id])
+  equipe      Equipe      @relation(fields: [equipeNumero], references: [numero])
+
+  participationsLots          ParticipationLot[]
+  participationsInterventions ParticipationIntervention[]
+}
+
+// =====================================
+// PRODUITS
+// =====================================
+
+model Produit {
+  reference     String  @id
+  designation   String
+  prixVente     Decimal @db.Decimal(10, 2)
+  quantiteStock Int
+
+  lots           LotProduction[]
+  lignesCommande LigneCommande[]
+}
+
+// =====================================
+// LOTS DE PRODUCTION
+// =====================================
+
+model LotProduction {
+  id               Int      @id @default(autoincrement())
+  dateProduction   DateTime @db.Date
+  produitReference String
+  ligneNumero      Int
+
+  produit      Produit         @relation(fields: [produitReference], references: [reference])
+  ligne        LigneProduction @relation(fields: [ligneNumero], references: [numero])
+  participants ParticipationLot[]
+  incidents    Incident[]
+}
+
+model ParticipationLot {
+  lotId     Int
+  matricule String
+
+  lot       LotProduction @relation(fields: [lotId], references: [id])
+  operateur Operateur     @relation(fields: [matricule], references: [matricule])
+
+  @@id([lotId, matricule])
+}
+
+// =====================================
+// INCIDENTS DE PRODUCTION
+// =====================================
+
+model TypeIncident {
+  code    String @id
+  libelle String
+
+  incidents Incident[]
+}
+
+model Incident {
+  numero            Int @id @default(autoincrement())
+  lotId             Int
+  typeCode          String
+  dureeArretMinutes Int
+
+  lot  LotProduction @relation(fields: [lotId], references: [id])
+  type TypeIncident  @relation(fields: [typeCode], references: [code])
+}
+
+// =====================================
+// MACHINES ET MAINTENANCE
+// =====================================
+
+model Machine {
+  id          Int @id @default(autoincrement())
+  ligneNumero Int
+
+  ligne         LigneProduction @relation(fields: [ligneNumero], references: [numero])
+  interventions Intervention[]
+}
+
+model Intervention {
+  id        Int      @id @default(autoincrement())
+  machineId Int
+  dateDebut DateTime
+
+  machine      Machine                     @relation(fields: [machineId], references: [id])
+  participants ParticipationIntervention[]
+}
+
+model ParticipationIntervention {
+  interventionId Int
+  matricule      String
+  dureeMinutes   Int
+
+  intervention Intervention @relation(fields: [interventionId], references: [id])
+  operateur     Operateur    @relation(fields: [matricule], references: [matricule])
+
+  consommations ConsommationPiece[]
+
+  @@id([interventionId, matricule])
+}
+
+// =====================================
+// PIECES DE RECHANGE
+// =====================================
+
+model PieceRechange {
+  reference      String  @id
+  libelle        String
+  prixUnitaireHT Decimal @db.Decimal(10, 2)
+  quantiteStock  Int
+
+  consommations      ConsommationPiece[]
+  approvisionnements Approvisionnement[]
+
+  compositionsParent    CompositionPiece[] @relation("CompositionParent")
+  compositionsComposant CompositionPiece[] @relation("CompositionComposant")
+}
+
+model ConsommationPiece {
+  interventionId Int
+  matricule      String
+  pieceReference String
+  quantite       Int
+
+  participation ParticipationIntervention @relation(fields: [interventionId, matricule], references: [interventionId, matricule])
+  piece         PieceRechange              @relation(fields: [pieceReference], references: [reference])
+
+  @@id([interventionId, matricule, pieceReference])
+}
+
+// =====================================
+// FOURNISSEURS ET ACHATS
+// =====================================
+
+model Fournisseur {
+  code          String @id
+  raisonSociale String
+  adresse       String
+  telephone     String
+
+  approvisionnements Approvisionnement[]
+}
+
+model Approvisionnement {
+  id              Int      @id @default(autoincrement())
+  pieceReference  String
+  fournisseurCode String
+  quantite        Int      @default(0)
+  prixAchatHT     Decimal  @db.Decimal(10, 2)
+  dateAchat       DateTime @db.Date
+
+  piece       PieceRechange @relation(fields: [pieceReference], references: [reference])
+  fournisseur Fournisseur   @relation(fields: [fournisseurCode], references: [code])
+}
+
+// =====================================
+// NOMENCLATURE DES PIECES
+// =====================================
+
+model CompositionPiece {
+  pieceParentReference    String
+  pieceComposantReference String
+  quantite                Int
+
+  pieceParent    PieceRechange @relation("CompositionParent", fields: [pieceParentReference], references: [reference])
+  pieceComposant PieceRechange @relation("CompositionComposant", fields: [pieceComposantReference], references: [reference])
+
+  @@id([pieceParentReference, pieceComposantReference])
+}
+
+// =====================================
+// CLIENTS
+// =====================================
+
+model Client {
+  id            Int    @id @default(autoincrement())
+  nom           String
+  prenom        String
+  telephone     String
+  adresse       String
+  utilisateurId Int    @unique
+
+  utilisateur Utilisateur @relation(fields: [utilisateurId], references: [id])
+  commandes   Commande[]
+}
+
+// =====================================
+// COMMANDES ET BOUTIQUE
+// =====================================
+
+model Commande {
+  id             Int             @id @default(autoincrement())
+  dateCommande   DateTime        @default(now())
+  statut         StatutCommande  @default(EN_ATTENTE)
+  modePaiement   ModePaiement
+  statutPaiement StatutPaiement  @default(NON_PAYE)
+  clientId       Int
+
+  client  Client          @relation(fields: [clientId], references: [id])
+  lignes  LigneCommande[]
+}
+
+model LigneCommande {
+  commandeId       Int
+  produitReference String
+  quantite         Int
+  prixUnitaire     Decimal @db.Decimal(10, 2)
+
+  commande Commande @relation(fields: [commandeId], references: [id])
+  produit  Produit  @relation(fields: [produitReference], references: [reference])
+
+  @@id([commandeId, produitReference])
+}
+
+enum StatutCommande {
+  EN_ATTENTE
+  CONFIRMEE
+  ANNULEE
+}
+
+enum ModePaiement {
+  A_LA_LIVRAISON
+  SUR_PLACE
+}
+
+enum StatutPaiement {
+  NON_PAYE
+  PAYE
+}
